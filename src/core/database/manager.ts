@@ -16,10 +16,15 @@ const DB_VERSION = 3;
 
 declare global {
   interface Window {
-    __META_DATA__: {
+    __META_DATA__?: {
       userId: string;
       userHash: string;
     };
+    __INITIAL_DATA__?: {
+      viewerId?: string;
+      viewerScreenName?: string;
+    };
+    $R?: Record<string, unknown>;
   }
 }
 
@@ -29,16 +34,52 @@ declare global {
 const PRESERVED_USER_FIELDS: (keyof User)[] = ['about_profile'];
 
 export class DatabaseManager {
-  private db: Dexie;
+  private db!: Dexie;
+  private ready: Promise<void>;
+  private resolveReady?: () => void;
 
   constructor() {
+    if (
+      !options.get('dedicatedDbForAccounts') ||
+      this.resolveUserId() ||
+      typeof document === 'undefined' ||
+      document.readyState !== 'loading'
+    ) {
+      this.connectDb();
+      this.ready = Promise.resolve();
+      return;
+    }
+
+    // At `document-start`, `__META_DATA__` / `__INITIAL_DATA__` may not be injected yet.
+    this.ready = new Promise<void>((resolve) => {
+      this.resolveReady = resolve;
+    });
+    document.addEventListener('DOMContentLoaded', () => this.connectDb(), { once: true });
+  }
+
+  private resolveUserId() {
     const globalObject = unsafeWindow ?? window ?? globalThis;
-    const userId = globalObject.__META_DATA__?.userId ?? 'unknown';
+    return globalObject.__META_DATA__?.userId ?? globalObject.__INITIAL_DATA__?.viewerId ?? null;
+  }
+
+  private connectDb() {
+    if (this.db) {
+      return;
+    }
+    const userId = this.resolveUserId() ?? 'unknown';
     const suffix = options.get('dedicatedDbForAccounts') ? `_${userId}` : '';
     logger.debug(`Using database: ${DB_NAME}${suffix} for userId: ${userId}`);
-
     this.db = new Dexie(`${DB_NAME}${suffix}`);
     this.init();
+    this.resolveReady?.();
+    this.resolveReady = undefined;
+  }
+
+  private async ensureReady() {
+    if (!this.db && this.resolveUserId()) {
+      this.connectDb();
+    }
+    await this.ready;
   }
 
   /*
@@ -66,10 +107,12 @@ export class DatabaseManager {
   */
 
   async extGetCaptures(extName: string) {
+    await this.ensureReady();
     return this.captures().where('extension').equals(extName).toArray().catch(this.logError);
   }
 
   async extGetCaptureCount(extName: string) {
+    await this.ensureReady();
     return this.captures().where('extension').equals(extName).count().catch(this.logError);
   }
 
@@ -200,11 +243,13 @@ export class DatabaseManager {
   */
 
   async export() {
+    await this.ensureReady();
     logger.info('Exporting database...');
     return exportDB(this.db).catch(this.logError);
   }
 
   async import(data: Blob) {
+    await this.ensureReady();
     logger.info('Importing database...');
 
     try {
@@ -230,6 +275,7 @@ export class DatabaseManager {
 
   async count() {
     try {
+      await this.ensureReady();
       return {
         tweets: await this.tweets().count(),
         users: await this.users().count(),
@@ -248,6 +294,7 @@ export class DatabaseManager {
   */
 
   async upsertTweets(tweets: Tweet[]) {
+    await this.ensureReady();
     return this.db
       .transaction('rw', this.tweets(), () => {
         const data: Tweet[] = tweets.map((tweet) => ({
@@ -265,6 +312,7 @@ export class DatabaseManager {
   }
 
   async upsertUsers(users: (Partial<User> & { rest_id: string })[], mergeMode?: boolean) {
+    await this.ensureReady();
     return this.db
       .transaction('rw', this.users(), async () => {
         const restIds = users.map((u) => u.rest_id);
@@ -298,6 +346,7 @@ export class DatabaseManager {
   }
 
   async upsertCaptures(captures: Capture[]) {
+    await this.ensureReady();
     return this.db
       .transaction('rw', this.captures(), () => {
         return this.captures().bulkPut(captures).catch(this.logError);
@@ -306,14 +355,17 @@ export class DatabaseManager {
   }
 
   async deleteAllTweets() {
+    await this.ensureReady();
     return this.tweets().clear().catch(this.logError);
   }
 
   async deleteAllUsers() {
+    await this.ensureReady();
     return this.users().clear().catch(this.logError);
   }
 
   async deleteAllCaptures() {
+    await this.ensureReady();
     return this.captures().clear().catch(this.logError);
   }
 
