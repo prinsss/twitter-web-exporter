@@ -20,6 +20,7 @@ import {
   isTimelineEntryTweet,
   isTimelineEntryUser,
 } from '@/utils/api';
+import { normalizeTimelineInstructions } from '@/utils/relay';
 import logger from '@/utils/logger';
 
 interface SearchTimelineResponse {
@@ -36,14 +37,17 @@ interface SearchTimelineResponse {
 }
 
 // https://twitter.com/i/api/graphql/Aj1nGkALq99Xg3XI0OZBtw/SearchTimeline
+// https://api.x.com/graphql/.../SearchByRawQuery
 export const SearchTimelineInterceptor: Interceptor = (req, res, ext) => {
-  if (!/\/graphql\/.+\/SearchTimeline/.test(req.url)) {
+  if (!/\/graphql\/.+\/(SearchTimeline|SearchByRawQuery)/.test(req.url)) {
     return;
   }
 
   try {
     const json: SearchTimelineResponse = JSON.parse(res.responseText);
-    const instructions = json.data.search_by_raw_query.search_timeline.timeline.instructions;
+    const instructions = normalizeTimelineInstructions(
+      json.data?.search_by_raw_query?.search_timeline?.timeline?.instructions,
+    );
 
     // Parse tweets in search results.
     // Currently, only "Top", "Latest" and "Media" are supported. "People" and "Lists" are ignored.

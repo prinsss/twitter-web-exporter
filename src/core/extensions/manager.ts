@@ -1,8 +1,9 @@
 import { unsafeWindow } from '$';
 import { options } from '@/core/options';
 import logger from '@/utils/logger';
+import { inferSsrVirtualUrl, X_API_URL_PATTERN } from '@/utils/relay';
 import { Signal } from '@preact/signals';
-import { Extension, ExtensionConstructor } from './extension';
+import { Extension, ExtensionConstructor, InterceptedResponse } from './extension';
 
 /**
  * Global object reference. In some cases, the `unsafeWindow` is not available.
@@ -10,9 +11,10 @@ import { Extension, ExtensionConstructor } from './extension';
 const globalObject = unsafeWindow ?? window ?? globalThis;
 
 /**
- * The original XHR method backup.
+ * The original XHR and fetch method backups.
  */
 const xhrOpen = globalObject.XMLHttpRequest.prototype.open;
+const origFetch = typeof globalObject.fetch === 'function' ? globalObject.fetch : null;
 
 /**
  * The registry for all extensions.
@@ -102,15 +104,29 @@ export class ExtensionManager {
     return [...this.extensions.values()];
   }
 
+  private dispatchResponse(req: Pick<Request, 'method' | 'url'>, res: InterceptedResponse) {
+    this.getExtensions()
+      .filter((ext) => ext.enabled)
+      .forEach((ext) => {
+        const func = ext.intercept();
+        if (func) {
+          func(req, res, ext);
+        }
+      });
+  }
+
   /**
-   * Here we hooks the browser's XHR method to intercept Twitter's Web API calls.
-   * This need to be done before any XHR request is made.
+   * Hook browser HTTP APIs (`XMLHttpRequest`, `fetch`) and the new X-Web SSR stream (`self.$R.tsr`)
+   * to intercept Twitter/X Web API calls. This needs to run at `document-start`.
    */
   private installHttpHooks() {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const manager = this;
+    let interceptedCount = 0;
 
     globalObject.XMLHttpRequest.prototype.open = function (method: string, url: string) {
+      interceptedCount++;
+
       if (manager.debugEnabled) {
         logger.debug(`XHR initialized`, { method, url });
       }
@@ -121,16 +137,7 @@ export class ExtensionManager {
           logger.debug(`XHR finished`, { method, url });
         }
 
-        // Run current enabled interceptors.
-        manager
-          .getExtensions()
-          .filter((ext) => ext.enabled)
-          .forEach((ext) => {
-            const func = ext.intercept();
-            if (func) {
-              func({ method, url }, this, ext);
-            }
-          });
+        manager.dispatchResponse({ method, url }, this);
       });
 
       // @ts-expect-error it's fine.
@@ -140,18 +147,152 @@ export class ExtensionManager {
 
     logger.info('Hooked into XMLHttpRequest');
 
+    if (origFetch) {
+      globalObject.fetch = function (...args: [input: RequestInfo | URL, init?: RequestInit]) {
+        interceptedCount++;
+        const [input, init] = args;
+        const url =
+          typeof input === 'string'
+            ? input
+            : input instanceof URL
+              ? input.href
+              : String(input?.url ?? '');
+        const method = String(
+          init?.method ?? (typeof input === 'object' && 'method' in input ? input.method : 'GET'),
+        ).toUpperCase();
+
+        if (manager.debugEnabled) {
+          logger.debug(`Fetch initialized`, { method, url });
+        }
+
+        return origFetch.apply(globalObject, args).then((response) => {
+          const finalUrl = url || response?.url || '';
+          if (response && X_API_URL_PATTERN.test(finalUrl)) {
+            response
+              .clone()
+              .text()
+              .then((responseText) => {
+                if (manager.debugEnabled) {
+                  logger.debug(`Fetch finished`, {
+                    method,
+                    url: finalUrl,
+                    status: response.status,
+                  });
+                }
+                manager.dispatchResponse(
+                  { method, url: finalUrl },
+                  {
+                    status: response.status,
+                    statusText: response.statusText,
+                    responseText,
+                    response: responseText,
+                    responseURL: response.url || finalUrl,
+                  },
+                );
+              })
+              .catch(() => {});
+          }
+          return response;
+        });
+      };
+
+      logger.info('Hooked into fetch');
+    }
+
+    this.installSsrRelayHook(() => {
+      interceptedCount++;
+    });
+
     // Check for current execution context.
-    // The `webpackChunk_twitter_responsive_web` is injected by the Twitter website.
+    // Classic Twitter injects `webpackChunk_twitter_responsive_web`, whereas new X-Web
+    // injects `__INITIAL_DATA__` / `__xClientTextFormatters` and communicates via `fetch`.
     // See: https://violentmonkey.github.io/posts/inject-into-context/
     setTimeout(() => {
-      if (!('webpackChunk_twitter_responsive_web' in globalObject)) {
+      const hasPageContext =
+        'webpackChunk_twitter_responsive_web' in globalObject ||
+        '__INITIAL_DATA__' in globalObject ||
+        '__xClientTextFormatters' in globalObject ||
+        interceptedCount > 0;
+
+      if (!hasPageContext) {
         logger.error(
           'Error: Wrong execution context detected.\n  ' +
             'This script needs to be injected into "page" context rather than "content" context.\n  ' +
-            'The XMLHttpRequest hook will not work properly.\n  ' +
+            'The XMLHttpRequest/fetch hooks will not work properly.\n  ' +
             'See: https://github.com/prinsss/twitter-web-exporter/issues/19',
         );
       }
-    }, 1000);
+    }, 3000);
+  }
+
+  /**
+   * Intercept TanStack Router SSR streamed payloads written to `self.$R["tsr"]`.
+   */
+  private installSsrRelayHook(onCapture: () => void) {
+    const queue: { url: string; responseText: string }[] = [];
+    let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const flush = () => {
+      flushTimer = null;
+      if (this.getExtensions().length === 0) {
+        flushTimer = setTimeout(flush, 300);
+        return;
+      }
+      while (queue.length > 0) {
+        const { url, responseText } = queue.shift()!;
+        this.dispatchResponse(
+          { method: 'GET', url },
+          { status: 200, statusText: 'OK', responseText, response: responseText, responseURL: url },
+        );
+      }
+    };
+
+    const inspect = (val: unknown) => {
+      const rec = val as { kind?: unknown; value?: unknown } | null;
+      if (rec?.kind !== 'Result.Ok' || typeof rec.value !== 'string') {
+        return;
+      }
+      const url = inferSsrVirtualUrl(rec.value);
+      if (url) {
+        onCapture();
+        queue.push({ url, responseText: rec.value });
+        flushTimer ??= setTimeout(flush, 300);
+      }
+    };
+
+    const wrap = (arr: unknown) => {
+      if (!arr || typeof arr !== 'object') {
+        return arr;
+      }
+      if (Array.isArray(arr)) {
+        arr.forEach(inspect);
+      }
+      return new Proxy(arr as Record<string | symbol, unknown>, {
+        set(target, prop, value, receiver) {
+          try {
+            inspect(value);
+          } catch {
+            // Never disrupt page hydration.
+          }
+          return Reflect.set(target, prop, value, receiver);
+        },
+      });
+    };
+
+    try {
+      const container = (globalObject.$R = globalObject.$R || {});
+      let backing: unknown = container.tsr ? wrap(container.tsr) : undefined;
+      Object.defineProperty(container, 'tsr', {
+        configurable: true,
+        enumerable: true,
+        get: () => backing,
+        set: (val: unknown) => {
+          backing = wrap(val);
+        },
+      });
+      logger.info('Hooked into SSR Relay stream');
+    } catch {
+      // Ignore if `$R.tsr` is non-configurable.
+    }
   }
 }

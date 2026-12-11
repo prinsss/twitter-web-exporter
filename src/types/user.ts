@@ -59,6 +59,7 @@ export interface User {
   };
   core: {
     created_at?: string;
+    created_at_ms?: number;
     name: string;
     screen_name: string;
   };
@@ -99,7 +100,8 @@ export interface User {
     url: string; // legacy.url
   };
   verification: {
-    verified: boolean;
+    verified?: boolean;
+    is_blue_verified?: boolean;
     verified_type?: 'Business' | 'Government' | string;
   };
   relationship_perspectives: {

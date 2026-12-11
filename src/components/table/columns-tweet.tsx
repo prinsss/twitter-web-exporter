@@ -99,8 +99,8 @@ export const columns = [
           class="w-60 whitespace-pre-wrap"
           dangerouslySetInnerHTML={{
             __html: strEntitiesToHTML(info.row.original.legacy?.full_text, [
-              ...(info.row.original.legacy?.entities.urls ?? []),
-              ...(info.row.original.legacy?.entities.media ?? []),
+              ...(info.row.original.legacy?.entities?.urls ?? []),
+              ...(info.row.original.legacy?.entities?.media ?? []),
             ]),
           }}
         />

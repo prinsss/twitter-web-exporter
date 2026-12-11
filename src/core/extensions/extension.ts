@@ -11,11 +11,21 @@ export interface ExtensionConstructor {
 export type ExtensionUIComponentType = ComponentType<{ extension: Extension }> | null;
 
 /**
+ * Minimal HTTP response interface satisfied by both native `XMLHttpRequest`
+ * and synthetic responses created by the `fetch` and SSR Relay hooks.
+ */
+export type InterceptedResponse = Pick<XMLHttpRequest, 'status' | 'responseText'> & {
+  statusText?: string;
+  response?: unknown;
+  responseURL?: string;
+};
+
+/**
  * HTTP response interceptor.
  */
 export type Interceptor = (
   request: Pick<Request, 'method' | 'url'>,
-  response: XMLHttpRequest,
+  response: InterceptedResponse,
   extension: Extension,
 ) => void;
 

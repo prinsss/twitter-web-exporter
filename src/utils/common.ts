@@ -61,8 +61,10 @@ export function capitalizeFirstLetter(str: string) {
   return str.charAt(0).toUpperCase() + str.slice(1);
 }
 
-export function xssFilter(str: string) {
-  return str.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+export function xssFilter(str: string | undefined) {
+  return str == null
+    ? ''
+    : String(str).replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 /**
@@ -84,18 +86,23 @@ export function xssFilter(str: string) {
  * <p>Verification: <a href="http://nasa.gov/socialmedia">nasa.gov/socialmedia</a> NASA Hubble Space Telescope</p>
  * ```
  */
-export function strEntitiesToHTML(str: string, urls?: EntityURL[]) {
-  let temp = str;
+export function strEntitiesToHTML(str: string | undefined, urls?: Partial<EntityURL>[]) {
+  let temp = str == null ? '' : String(str);
 
   if (!urls?.length) {
     return temp;
   }
 
-  for (const { url, display_url, expanded_url } of urls) {
+  for (const entity of urls) {
+    if (!entity?.url) {
+      continue;
+    }
+
+    const { url, display_url, expanded_url } = entity;
     temp = temp.replaceAll(
       url,
       `<a class="link" target="_blank" href="${xssFilter(expanded_url ?? url)}">${xssFilter(
-        display_url ?? url,
+        display_url ?? expanded_url ?? url,
       )}</a>`,
     );
   }

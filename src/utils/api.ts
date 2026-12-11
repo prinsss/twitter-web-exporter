@@ -1,3 +1,4 @@
+import { InterceptedResponse } from '@/core/extensions';
 import {
   EntityURL,
   ItemContentUnion,
@@ -17,6 +18,7 @@ import {
   WithSortIndex,
 } from '@/types';
 import logger from './logger';
+import { normalizeTimelineInstructions, normalizeTweet, normalizeUser } from './relay';
 
 /**
  * Compare two sortIndex strings for descending sort.
@@ -41,12 +43,12 @@ export function extractDataFromResponse<
   T extends User | Tweet,
   P extends TimelineUser | TimelineTweet = T extends User ? TimelineUser : TimelineTweet,
 >(
-  response: XMLHttpRequest,
+  response: InterceptedResponse,
   extractInstructionsFromJson: (json: R) => TimelineInstructions,
   extractDataFromTimelineEntry: (entry: TimelineEntry<P, TimelineTimelineItem<P>>) => T | null,
 ): WithSortIndex<T>[] {
   const json: R = JSON.parse(response.responseText);
-  const instructions = extractInstructionsFromJson(json);
+  const instructions = normalizeTimelineInstructions(extractInstructionsFromJson(json));
 
   const timelineAddEntriesInstruction = instructions.find(
     (i) => i.type === 'TimelineAddEntries',
@@ -79,8 +81,8 @@ export function extractDataFromResponse<
  * Tweets with visibility limitation have an additional layer of nesting.
  * Extract the real tweet object from the wrapper.
  */
-export function extractTimelineTweet(itemContent: TimelineTweet): Tweet | null {
-  const tweetUnion = itemContent.tweet_results.result;
+export function extractTimelineTweet(itemContent: TimelineTweet | undefined): Tweet | null {
+  const tweetUnion = itemContent?.tweet_results?.result;
 
   if (!tweetUnion) {
     logger.warn(
@@ -96,8 +98,8 @@ export function extractTimelineTweet(itemContent: TimelineTweet): Tweet | null {
 /**
  * Extract the user object from the timeline entry, ignoring unavailable users.
  */
-export function extractTimelineUser(itemContent: TimelineUser): User | null {
-  const user = itemContent.user_results.result;
+export function extractTimelineUser(itemContent: TimelineUser | undefined): User | null {
+  const user = itemContent?.user_results?.result;
 
   if (!user || user.__typename !== 'User') {
     logger.warn(
@@ -107,7 +109,7 @@ export function extractTimelineUser(itemContent: TimelineUser): User | null {
     return null;
   }
 
-  return user;
+  return normalizeUser(user);
 }
 
 /*
@@ -121,7 +123,7 @@ export function extractTimelineUser(itemContent: TimelineUser): User | null {
 export function isTimelineEntryItem<T extends ItemContentUnion>(
   entry: TimelineEntry,
 ): entry is TimelineEntry<T, TimelineTimelineItem<T>> {
-  return entry.content.entryType === 'TimelineTimelineItem';
+  return entry?.content?.entryType === 'TimelineTimelineItem';
 }
 
 export function isTimelineEntryTweet(
@@ -129,8 +131,8 @@ export function isTimelineEntryTweet(
 ): entry is TimelineEntry<TimelineTweet, TimelineTimelineItem<TimelineTweet>> {
   return (
     isTimelineEntryItem<TimelineTweet>(entry) &&
-    entry.entryId.startsWith('tweet-') &&
-    entry.content.itemContent.__typename === 'TimelineTweet'
+    Boolean(entry.entryId?.startsWith('tweet-')) &&
+    entry.content.itemContent?.__typename === 'TimelineTweet'
   );
 }
 
@@ -139,15 +141,15 @@ export function isTimelineEntryUser(
 ): entry is TimelineEntry<TimelineUser, TimelineTimelineItem<TimelineUser>> {
   return (
     isTimelineEntryItem<TimelineUser>(entry) &&
-    entry.entryId.startsWith('user-') &&
-    entry.content.itemContent.__typename === 'TimelineUser'
+    Boolean(entry.entryId?.startsWith('user-')) &&
+    entry.content.itemContent?.__typename === 'TimelineUser'
   );
 }
 
 export function isTimelineEntryModule<T extends ItemContentUnion>(
   entry: TimelineEntry,
 ): entry is TimelineEntry<T, TimelineTimelineModule<T>> {
-  return entry.content.entryType === 'TimelineTimelineModule';
+  return entry?.content?.entryType === 'TimelineTimelineModule';
 }
 
 export function isTimelineEntryConversationThread(
@@ -220,6 +222,12 @@ export function isTimelineEntryCommunitiesGrid(
 
 export function extractTweetUnion(tweet: TweetUnion): Tweet | null {
   try {
+    if (!tweet) {
+      return null;
+    }
+
+    normalizeTweet(tweet);
+
     if (tweet.__typename === 'Tweet') {
       return filterEmptyTweet(tweet);
     }
@@ -275,10 +283,10 @@ export function extractTweetMedia(tweet: Tweet): Media[] {
 
   // Prefer `extended_entities` over `entities` for media list.
   if (realTweet.legacy?.extended_entities?.media) {
-    return realTweet.legacy.extended_entities.media;
+    return realTweet.legacy.extended_entities.media.filter((m) => Boolean(m?.media_url_https));
   }
 
-  return realTweet.legacy?.entities?.media ?? [];
+  return (realTweet.legacy?.entities?.media ?? []).filter((m) => Boolean(m?.media_url_https));
 }
 
 export function extractTweetMediaTags(tweet: Tweet): Tag[] {
@@ -403,9 +411,13 @@ export function getMediaTags(media: Media): Tag[] {
 }
 
 export function formatTwitterImage(
-  imgUrl: string,
+  imgUrl: string | undefined,
   name: 'thumb' | 'small' | 'medium' | 'large' | 'orig' = 'medium',
 ): string {
+  if (!imgUrl) {
+    return '';
+  }
+
   const regex = /^(https?:\/\/pbs\.twimg\.com\/media\/.+)\.(\w+)$/;
   const match = imgUrl.match(regex);
 
@@ -417,11 +429,19 @@ export function formatTwitterImage(
   return `${url}?format=${ext}&name=${name}`;
 }
 
-export function getProfileImageOriginalUrl(url: string): string {
+export function getProfileImageOriginalUrl(url: string | undefined): string {
+  if (!url) {
+    return '';
+  }
+
   return url.replace(/_normal\.(jpe?g|png|gif)$/, '.$1');
 }
 
-export function getFileExtensionFromUrl(url: string): string {
+export function getFileExtensionFromUrl(url: string | undefined): string {
+  if (!url) {
+    return 'jpg';
+  }
+
   // https://pbs.twimg.com/media/F1aT_M9aAAEgJwi.jpg
   // https://pbs.twimg.com/media/F1aT_M9aAAEgJwi?format=jpg&name=orig
   // https://video.twimg.com/ext_tw_video/1724535034051166208/pu/vid/avc1/1508x1080/xU8GJO6bXmUurBIf.mp4?tag=14

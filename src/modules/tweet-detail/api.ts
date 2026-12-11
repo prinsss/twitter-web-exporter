@@ -6,19 +6,25 @@ import {
   TimelineInstructions,
   TimelineTweet,
   Tweet,
+  TweetUnion,
   WithSortIndex,
 } from '@/types';
 import {
   extractTimelineTweet,
+  extractTweetUnion,
   isTimelineEntryConversationThread,
   isTimelineEntryTweet,
 } from '@/utils/api';
+import { normalizeTimelineInstructions } from '@/utils/relay';
 import logger from '@/utils/logger';
 
 interface TweetDetailResponse {
   data: {
-    threaded_conversation_with_injections_v2: {
+    threaded_conversation_with_injections_v2?: {
       instructions: TimelineInstructions;
+    };
+    tweet_result_by_rest_id?: {
+      result?: TweetUnion;
     };
   };
 }
@@ -50,17 +56,28 @@ export const TweetDetailInterceptor: Interceptor = (req, res, ext) => {
   try {
     const json: TweetDetailResponse | ModeratedTimelineResponse = JSON.parse(res.responseText);
     let instructions: TimelineInstructions = [];
+    const newData: WithSortIndex<Tweet>[] = [];
 
     // Determine the endpoint and extract instructions accordingly.
     if (isTweetDetail) {
-      instructions = (json as TweetDetailResponse).data.threaded_conversation_with_injections_v2
-        .instructions;
-    } else if (isModeratedTimeline) {
-      instructions = (json as ModeratedTimelineResponse).data.tweet.result.timeline_response
-        .timeline.instructions;
-    }
+      const td = json as TweetDetailResponse;
+      instructions = normalizeTimelineInstructions(
+        td.data?.threaded_conversation_with_injections_v2?.instructions,
+      );
 
-    const newData: WithSortIndex<Tweet>[] = [];
+      // New X-Web SSR returns the focal tweet under `data.tweet_result_by_rest_id.result`.
+      const focalTweet = td.data?.tweet_result_by_rest_id?.result
+        ? extractTweetUnion(td.data.tweet_result_by_rest_id.result)
+        : null;
+      if (focalTweet) {
+        newData.push({ data: focalTweet, sortIndex: undefined });
+      }
+    } else if (isModeratedTimeline) {
+      instructions = normalizeTimelineInstructions(
+        (json as ModeratedTimelineResponse).data?.tweet?.result?.timeline_response?.timeline
+          ?.instructions,
+      );
+    }
 
     const timelineAddEntriesInstruction = instructions.find(
       (i) => i.type === 'TimelineAddEntries',

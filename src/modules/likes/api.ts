@@ -2,6 +2,7 @@ import { Interceptor } from '@/core/extensions';
 import { db } from '@/core/database';
 import { TimelineInstructions, Tweet } from '@/types';
 import { extractDataFromResponse, extractTimelineTweet } from '@/utils/api';
+import { extractUserTimelineInstructions } from '@/utils/relay';
 import logger from '@/utils/logger';
 
 interface LikesResponse {
@@ -21,15 +22,16 @@ interface LikesResponse {
 }
 
 // https://twitter.com/i/api/graphql/lVf2NuhLoYVrpN4nO7uw0Q/Likes
+// https://api.x.com/graphql/.../likesQuery
 export const LikesInterceptor: Interceptor = (req, res, ext) => {
-  if (!/\/graphql\/.+\/Likes/.test(req.url)) {
+  if (!/\/graphql\/.+\/(Likes|likesQuery)/.test(req.url)) {
     return;
   }
 
   try {
     const newData = extractDataFromResponse<LikesResponse, Tweet>(
       res,
-      (json) => json.data.user.result.timeline.timeline.instructions,
+      (json) => extractUserTimelineInstructions(json, ['favorites_by_time_timeline_v2']),
       (entry) => extractTimelineTweet(entry.content.itemContent),
     );
 
