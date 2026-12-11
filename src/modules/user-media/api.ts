@@ -13,6 +13,7 @@ import {
   isTimelineEntryProfileGrid,
   isTimelineEntryTweet,
 } from '@/utils/api';
+import { extractUserTimelineInstructions } from '@/utils/relay';
 import logger from '@/utils/logger';
 
 interface UserMediaResponse {
@@ -41,7 +42,11 @@ export const UserMediaInterceptor: Interceptor = (req, res, ext) => {
 
   try {
     const json: UserMediaResponse = JSON.parse(res.responseText);
-    const instructions = json.data.user.result.timeline.timeline.instructions;
+    const instructions = extractUserTimelineInstructions(json, [
+      'profile_user_video_timeline',
+      'profile_user_photo_timeline',
+      'profile_user_media_timeline',
+    ]);
 
     const newData: WithSortIndex<Tweet>[] = [];
 

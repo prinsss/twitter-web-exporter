@@ -16,8 +16,9 @@ interface BookmarksResponse {
 }
 
 // https://twitter.com/i/api/graphql/j5KExFXtSWj8HjRui17ydA/Bookmarks
+// https://api.x.com/graphql/GTaKlkoN9KOpEA1wcOB64g/BookmarkTimeline
 export const BookmarksInterceptor: Interceptor = (req, res, ext) => {
-  if (!/\/graphql\/.+\/Bookmarks/.test(req.url)) {
+  if (!/\/graphql\/.+\/(Bookmarks|BookmarkTimeline)/.test(req.url)) {
     return;
   }
 

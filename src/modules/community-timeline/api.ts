@@ -13,6 +13,7 @@ import {
   isTimelineEntryCommunitiesGrid,
   isTimelineEntryItem,
 } from '@/utils/api';
+import { normalizeTimelineInstructions } from '@/utils/relay';
 import logger from '@/utils/logger';
 
 interface CommunityTimelineResponse {
@@ -46,7 +47,7 @@ export const CommunityTimelineInterceptor: Interceptor = (req, res, ext) => {
     const json: CommunityTimelineResponse = JSON.parse(res.responseText);
     const result = json.data.communityResults.result;
     const timeline = result.ranked_community_timeline ?? result.community_media_timeline;
-    const instructions = timeline.timeline.instructions;
+    const instructions = normalizeTimelineInstructions(timeline.timeline.instructions);
 
     const newData: WithSortIndex<Tweet>[] = [];
 

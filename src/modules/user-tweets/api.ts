@@ -13,6 +13,7 @@ import {
   isTimelineEntryProfileConversation,
   isTimelineEntryTweet,
 } from '@/utils/api';
+import { extractUserTimelineInstructions } from '@/utils/relay';
 import logger from '@/utils/logger';
 
 interface UserTweetsResponse {
@@ -48,7 +49,12 @@ export const UserTweetsInterceptor: Interceptor = (req, res, ext) => {
 
   try {
     const json: UserTweetsResponse = JSON.parse(res.responseText);
-    const instructions = json.data.user.result.timeline.timeline.instructions;
+    const instructions = extractUserTimelineInstructions(json, [
+      'profile_user_originals_timeline',
+      'profile_user_replies_timeline',
+      'profile_user_reposts_timeline',
+      'profile_highlights_timeline',
+    ]);
 
     const newData: WithSortIndex<Tweet>[] = [];
 

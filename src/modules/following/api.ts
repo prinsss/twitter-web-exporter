@@ -2,6 +2,7 @@ import { Interceptor } from '@/core/extensions';
 import { db } from '@/core/database';
 import { TimelineInstructions, User } from '@/types';
 import { extractDataFromResponse, extractTimelineUser } from '@/utils/api';
+import { extractUserTimelineInstructions } from '@/utils/relay';
 import logger from '@/utils/logger';
 
 interface FollowingResponse {
@@ -28,7 +29,7 @@ export const FollowingInterceptor: Interceptor = (req, res, ext) => {
   try {
     const newData = extractDataFromResponse<FollowingResponse, User>(
       res,
-      (json) => json.data.user.result.timeline.timeline.instructions,
+      (json) => extractUserTimelineInstructions(json, ['following_timeline']),
       (entry) => extractTimelineUser(entry.content.itemContent),
     );
 

@@ -15,8 +15,9 @@ interface RetweetersResponse {
 }
 
 // https://twitter.com/i/api/graphql/IQ43ps3iEcdrGV_OL1QaRw/Retweeters
+// https://api.x.com/graphql/.../tweetRetweetersQuery
 export const RetweetersInterceptor: Interceptor = (req, res, ext) => {
-  if (!/\/graphql\/.+\/Retweeters/.test(req.url)) {
+  if (!/\/graphql\/.+\/(Retweeters|tweetRetweetersQuery)/.test(req.url)) {
     return;
   }
 
