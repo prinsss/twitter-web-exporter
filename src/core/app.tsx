@@ -59,7 +59,7 @@ export function App() {
         data-theme={currentTheme.value}
         class={cx(
           'card card-compact bg-base-100 fixed border shadow-xl w-80 leading-loose text-base-content px-4 py-3 rounded-box border-solid border-neutral-content border-opacity-50 left-8 top-8 transition-transform duration-500',
-          showControlPanel.value ? 'translate-x-0 transform-none' : 'translate-x-[-500px]',
+          showControlPanel.value ? 'transform-none [translate:none]' : 'translate-x-[-500px]',
         )}
       >
         {/* Card title. */}
