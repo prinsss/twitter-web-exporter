@@ -10,6 +10,21 @@ import {
   InterceptorResponseHead,
 } from './extension';
 
+declare global {
+  interface Window {
+    $R?: { tsr?: unknown };
+  }
+}
+
+type SsrResult = { kind: /* Ok */ 0; value: string } | { kind: /* Err */ 1; error: unknown };
+type SsrMessage =
+  | { kind: /* Started */ 0; requestId: number; key: string; name: string }
+  | { kind: /* Completed */ 1; requestId: number; key: string; result: SsrResult };
+
+function isSsrMessage(value: unknown): value is SsrMessage {
+  return typeof value === 'object' && value !== null && 'kind' in value && 'requestId' in value;
+}
+
 /**
  * Global object reference. In some cases, the `unsafeWindow` is not available.
  */
@@ -37,6 +52,7 @@ export class ExtensionManager {
 
   constructor() {
     this.installHttpHooks();
+    this.installSsrHook();
     this.disabledExtensions = new Set(options.get('disabledExtensions', []));
 
     // Do some extra logging when debug mode is enabled.
@@ -142,7 +158,7 @@ export class ExtensionManager {
       xhrOpen.apply(this, arguments);
     };
 
-    logger.info('Hooked into XMLHttpRequest');
+    logger.debug('Hooked into XMLHttpRequest');
 
     globalObject.fetch = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
       const promise = fetchOriginal.call(this, input, init);
@@ -179,6 +195,8 @@ export class ExtensionManager {
       });
     };
 
+    logger.debug('Hooked into fetch');
+
     // Check for current execution context.
     // The `webpackChunk_twitter_responsive_web` is injected by the Twitter website.
     // See: https://violentmonkey.github.io/posts/inject-into-context/
@@ -195,6 +213,76 @@ export class ExtensionManager {
         );
       }
     }, 1000);
+  }
+
+  /**
+   * The new web app uses server-rendered data embedded in the HTML for the initial page load.
+   * This needs to be done before the page's first inline script assigns `self.$R.tsr`.
+   */
+  private installSsrHook() {
+    const names = new Map<number, string>();
+
+    const onMessage = (msg: unknown) => {
+      if (!isSsrMessage(msg)) {
+        return;
+      }
+
+      // There is no result yet for this request, just store the operation name.
+      if (msg.kind === /* Started */ 0) {
+        names.set(msg.requestId, msg.name);
+        return;
+      }
+
+      const name = names.get(msg.requestId);
+      if (!name || msg.result.kind !== /* Ok */ 0) {
+        return;
+      }
+
+      // Construct request/response objects from the SSR data for interceptors.
+      const url = `https://api.x.com/graphql/${msg.key.split('{')[0]}/${name}`;
+      const request = { method: 'GET', url };
+
+      if (this.debugEnabled) {
+        logger.debug(`SSR data received`, request);
+      }
+
+      const extensions = this.getAcceptingExtensions(request, {
+        status: 200,
+        contentType: 'application/json',
+      });
+      this.runInterceptors(extensions, request, { status: 200, responseText: msg.result.value });
+    };
+
+    const wrap = (value: unknown) => {
+      if (!Array.isArray(value)) {
+        return value;
+      }
+
+      return new Proxy(value, {
+        set(target, key, item) {
+          try {
+            onMessage(item);
+          } catch (err) {
+            logger.error('Failed to read SSR data', err);
+          }
+          return Reflect.set(target, key, item);
+        },
+      });
+    };
+
+    // The inline script in HTML writes serialized responses into `self.$R.tsr` array.
+    const root = (globalObject.$R ??= {});
+    let refs = root.tsr;
+    Object.defineProperty(root, 'tsr', {
+      configurable: true,
+      enumerable: true,
+      get: () => refs,
+      set: (value) => {
+        refs = wrap(value);
+      },
+    });
+
+    logger.debug('Hooked into SSR data');
   }
 
   private getAcceptingExtensions(request: InterceptorRequest, head: InterceptorResponseHead) {
