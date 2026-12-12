@@ -1,6 +1,7 @@
 import { Interceptor } from '@/core/extensions';
 import { db } from '@/core/database';
 import { User } from '@/types';
+import { getGraphQLOperationName } from '@/utils/api';
 import logger from '@/utils/logger';
 
 interface UserAboutResponse {
@@ -17,7 +18,7 @@ interface UserAboutResponse {
 
 // https://twitter.com/i/api/graphql/zUnx-DLN9dkwOkNhTLySjg/AboutAccountQuery
 export const UserAboutInterceptor: Interceptor = (req, res, ext) => {
-  if (!/\/graphql\/.+\/AboutAccountQuery/.test(req.url)) {
+  if (getGraphQLOperationName(req.url) !== 'AboutAccountQuery') {
     return;
   }
 

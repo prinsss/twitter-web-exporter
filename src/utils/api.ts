@@ -1,21 +1,16 @@
 import {
   EntityURL,
-  ItemContentUnion,
   Media,
   Tag,
-  TimelineAddEntriesInstruction,
-  TimelineEntry,
-  TimelineInstructions,
-  TimelineTimelineItem,
-  TimelineTimelineModule,
   TimelineTweet,
-  TimelineTwitterList,
   TimelineUser,
   Tweet,
   TweetUnion,
   User,
   WithSortIndex,
 } from '@/types';
+import dayjs from 'dayjs';
+import { parseTwitterDateTime } from './common';
 import logger from './logger';
 
 /**
@@ -30,49 +25,70 @@ export function compareSortIndex(a: string | undefined, b: string | undefined): 
 }
 
 /**
- * A generic function to extract data from the API response.
+ * Collect every tweet or user from the API response.
  *
- * @param response The XHR object.
- * @param extractInstructionsFromJson Get "TimelineAddEntries" instructions from the JSON object.
- * @param extractDataFromTimelineEntry Get user/tweet data from the timeline entry.
+ * Items are now found by their `__typename` instead of by their position. So hopefully,
+ * even if the structure of timelines change (like it did in the new web app),
+ * the data we need can still be collected with no extra adaptation.
  */
-export function extractDataFromResponse<
-  R,
-  T extends User | Tweet,
-  P extends TimelineUser | TimelineTweet = T extends User ? TimelineUser : TimelineTweet,
->(
-  response: XMLHttpRequest,
-  extractInstructionsFromJson: (json: R) => TimelineInstructions,
-  extractDataFromTimelineEntry: (entry: TimelineEntry<P, TimelineTimelineItem<P>>) => T | null,
-): WithSortIndex<T>[] {
-  const json: R = JSON.parse(response.responseText);
-  const instructions = extractInstructionsFromJson(json);
+export function collectTimeline(json: unknown, type: 'TimelineTweet'): WithSortIndex<Tweet>[];
+export function collectTimeline(json: unknown, type: 'TimelineUser'): WithSortIndex<User>[];
+export function collectTimeline(json: unknown, type: 'TimelineTweet' | 'TimelineUser') {
+  const items: WithSortIndex<Tweet | User>[] = [];
+  const toSkip = new Set(['related_tweet', 'suggest_who_to_follow']);
 
-  const timelineAddEntriesInstruction = instructions.find(
-    (i) => i.type === 'TimelineAddEntries',
-  ) as TimelineAddEntriesInstruction<P>;
-
-  // The "TimelineAddEntries" instruction may not exist in some cases.
-  const timelineAddEntriesInstructionEntries = timelineAddEntriesInstruction?.entries ?? [];
-
-  // After an update, Twitter's API may return array items in random order.
-  // Here we sort them by `sortIndex` descending to ensure the correct order in the timeline.
-  const sortedEntries = [...timelineAddEntriesInstructionEntries].sort((a, b) =>
-    compareSortIndex(a.sortIndex, b.sortIndex),
-  );
-
-  const newData: WithSortIndex<T>[] = [];
-
-  for (const entry of sortedEntries) {
-    if (isTimelineEntryItem<P>(entry)) {
-      const data = extractDataFromTimelineEntry(entry);
-      if (data) {
-        newData.push({ data, sortIndex: entry.sortIndex });
-      }
+  const visit = (node: unknown, sortIndex: string | undefined) => {
+    if (Array.isArray(node)) {
+      node.forEach((child) => visit(child, sortIndex));
+      return;
     }
-  }
 
-  return newData;
+    if (!isObject(node)) {
+      return;
+    }
+
+    // Skip recommendation modules that are injected into timelines, e.g. "Discover more"
+    const info = node.clientEventInfo ?? node.client_event_info;
+    if (isObject(info) && typeof info.component === 'string' && toSkip.has(info.component)) {
+      return;
+    }
+
+    // Only entries have a sort index. Items in modules inherit the one of their entry.
+    const index = node.sortIndex ?? node.sort_index;
+    if (typeof index === 'string') {
+      sortIndex = index;
+    }
+
+    if (isTimelineTweet(node) || isTimelineUser(node)) {
+      if (node.__typename === type) {
+        const data =
+          node.__typename === 'TimelineTweet'
+            ? extractTimelineTweet(node)
+            : extractTimelineUser(node);
+        if (data) {
+          items.push({ data, sortIndex });
+        }
+      }
+      // Don't collect nested items like quoted or retweeted tweets as dedicated items.
+      return;
+    }
+
+    Object.values(node).forEach((child) => visit(child, sortIndex));
+  };
+
+  visit(json, undefined);
+  return items;
+}
+
+/**
+ * Get operation names from GraphQL requests of both the old and new web apps.
+ *
+ * @example
+ * https://x.com/i/api/graphql/rRXFSG5vR6drKr5M37YOTw/Followers => Followers
+ * https://api.x.com/graphql/cJy10eiXU_plLT8nQNeOJQ/followersQuery => followersQuery
+ */
+export function getGraphQLOperationName(url: string) {
+  return url.match(/\/graphql\/[^/]+\/([^/?]+)/)?.[1] ?? '';
 }
 
 /**
@@ -118,96 +134,16 @@ export function extractTimelineUser(itemContent: TimelineUser): User | null {
 |--------------------------------------------------------------------------
 */
 
-export function isTimelineEntryItem<T extends ItemContentUnion>(
-  entry: TimelineEntry,
-): entry is TimelineEntry<T, TimelineTimelineItem<T>> {
-  return entry.content.entryType === 'TimelineTimelineItem';
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
 }
 
-export function isTimelineEntryTweet(
-  entry: TimelineEntry,
-): entry is TimelineEntry<TimelineTweet, TimelineTimelineItem<TimelineTweet>> {
-  return (
-    isTimelineEntryItem<TimelineTweet>(entry) &&
-    entry.entryId.startsWith('tweet-') &&
-    entry.content.itemContent.__typename === 'TimelineTweet'
-  );
+function isTimelineTweet(node: unknown): node is TimelineTweet {
+  return isObject(node) && node.__typename === 'TimelineTweet';
 }
 
-export function isTimelineEntryUser(
-  entry: TimelineEntry,
-): entry is TimelineEntry<TimelineUser, TimelineTimelineItem<TimelineUser>> {
-  return (
-    isTimelineEntryItem<TimelineUser>(entry) &&
-    entry.entryId.startsWith('user-') &&
-    entry.content.itemContent.__typename === 'TimelineUser'
-  );
-}
-
-export function isTimelineEntryModule<T extends ItemContentUnion>(
-  entry: TimelineEntry,
-): entry is TimelineEntry<T, TimelineTimelineModule<T>> {
-  return entry.content.entryType === 'TimelineTimelineModule';
-}
-
-export function isTimelineEntryConversationThread(
-  entry: TimelineEntry,
-): entry is TimelineEntry<TimelineTweet, TimelineTimelineModule<TimelineTweet>> {
-  return (
-    isTimelineEntryModule<TimelineTweet>(entry) &&
-    entry.entryId.startsWith('conversationthread-') &&
-    Array.isArray(entry.content.items)
-  );
-}
-
-export function isTimelineEntryProfileConversation(
-  entry: TimelineEntry,
-): entry is TimelineEntry<TimelineTweet, TimelineTimelineModule<TimelineTweet>> {
-  return (
-    isTimelineEntryModule<TimelineTweet>(entry) &&
-    entry.entryId.startsWith('profile-conversation-') &&
-    Array.isArray(entry.content.items)
-  );
-}
-
-export function isTimelineEntryProfileGrid(
-  entry: TimelineEntry,
-): entry is TimelineEntry<TimelineTweet, TimelineTimelineModule<TimelineTweet>> {
-  return (
-    isTimelineEntryModule<TimelineTweet>(entry) &&
-    /^profile-(photo-)?grid-/.test(entry.entryId) &&
-    Array.isArray(entry.content.items)
-  );
-}
-
-export function isTimelineEntrySearchGrid(
-  entry: TimelineEntry,
-): entry is TimelineEntry<TimelineTweet, TimelineTimelineModule<TimelineTweet>> {
-  return (
-    isTimelineEntryModule<TimelineTweet>(entry) &&
-    entry.entryId.startsWith('search-grid-') &&
-    Array.isArray(entry.content.items)
-  );
-}
-
-export function isTimelineEntryListSearch(
-  entry: TimelineEntry,
-): entry is TimelineEntry<TimelineTwitterList, TimelineTimelineModule<TimelineTwitterList>> {
-  return (
-    isTimelineEntryModule<TimelineTwitterList>(entry) &&
-    entry.entryId.startsWith('list-search-') &&
-    Array.isArray(entry.content.items)
-  );
-}
-
-export function isTimelineEntryCommunitiesGrid(
-  entry: TimelineEntry,
-): entry is TimelineEntry<TimelineTwitterList, TimelineTimelineModule<TimelineTwitterList>> {
-  return (
-    isTimelineEntryModule<TimelineTwitterList>(entry) &&
-    entry.entryId.startsWith('communities-grid-') &&
-    Array.isArray(entry.content.items)
-  );
+function isTimelineUser(node: unknown): node is TimelineUser {
+  return isObject(node) && node.__typename === 'TimelineUser';
 }
 
 /*
@@ -249,16 +185,19 @@ export function extractTweetUnion(tweet: TweetUnion): Tweet | null {
 }
 
 export function extractRetweetedTweet(tweet: Tweet): Tweet | null {
-  if (tweet.legacy?.retweeted_status_result?.result) {
-    return extractTweetUnion(tweet.legacy.retweeted_status_result.result);
+  const result =
+    tweet.legacy?.retweeted_status_results?.result ?? tweet.legacy?.retweeted_status_result?.result;
+  if (result) {
+    return extractTweetUnion(result);
   }
 
   return null;
 }
 
 export function extractQuotedTweet(tweet: Tweet): Tweet | null {
-  if (tweet.quoted_status_result?.result) {
-    return extractTweetUnion(tweet.quoted_status_result.result);
+  const result = tweet.quoted_tweet_results?.result ?? tweet.quoted_status_result?.result;
+  if (result) {
+    return extractTweetUnion(result);
   }
 
   return null;
@@ -272,6 +211,10 @@ export function extractTweetMedia(tweet: Tweet): Media[] {
   // Always use the real tweet object for retweeted tweets
   // since Twitter may truncate the media list for retweets.
   const realTweet = extractRetweetedTweet(tweet) ?? tweet;
+
+  if (realTweet.details) {
+    return realTweet.media_entities2 ?? [];
+  }
 
   // Prefer `extended_entities` over `entities` for media list.
   if (realTweet.legacy?.extended_entities?.media) {
@@ -299,7 +242,57 @@ export function extractTweetMediaTags(tweet: Tweet): Tag[] {
 }
 
 export function extractTweetFullText(tweet: Tweet): string {
-  return tweet?.note_tweet?.note_tweet_results?.result?.text ?? tweet?.legacy?.full_text;
+  return tweet?.note_tweet?.note_tweet_results?.result?.text ?? extractTweetText(tweet);
+}
+
+export function extractTweetText(tweet: Tweet): string {
+  return tweet?.details?.full_text ?? tweet?.legacy?.full_text ?? '';
+}
+
+export function extractTweetUrlEntities(tweet: Tweet): EntityURL[] {
+  if (tweet.details) {
+    return [
+      ...(tweet.url_entities ?? []),
+      ...getMediaUrlEntities(tweet.media_entities2 ?? [], tweet.details.full_text),
+    ];
+  }
+
+  return [...(tweet.legacy?.entities?.urls ?? []), ...(tweet.legacy?.entities?.media ?? [])];
+}
+
+export function extractTweetCreatedAt(tweet: Tweet): dayjs.Dayjs {
+  if (tweet.details) {
+    // Media grid items have no `created_at_ms`. Extract from the snowflake ID as fallback.
+    // See: https://www.epochconverter.com/snowflake
+    const ts = tweet.details.created_at_ms ?? Number(BigInt(tweet.rest_id) >> 22n) + 1288834974657;
+    return dayjs(ts);
+  }
+
+  return parseTwitterDateTime(tweet.legacy?.created_at);
+}
+
+export function extractTweetCount(
+  tweet: Tweet,
+  key: keyof NonNullable<Tweet['counts']>,
+): number | undefined {
+  return tweet.counts?.[key] ?? tweet.legacy?.[key];
+}
+
+export function extractTweetPerspective(
+  tweet: Tweet,
+  key: keyof NonNullable<Tweet['perspective']>,
+): boolean | undefined {
+  return tweet.perspective?.[key] ?? tweet.legacy?.[key];
+}
+
+export function extractTweetInReplyToStatusId(tweet: Tweet): string | undefined {
+  return tweet.reply_to_results?.rest_id ?? tweet.legacy?.in_reply_to_status_id_str;
+}
+
+export function extractTweetInReplyToScreenName(tweet: Tweet): string | undefined {
+  return (
+    tweet.reply_to_user_results?.result?.core?.screen_name ?? tweet.legacy?.in_reply_to_screen_name
+  );
 }
 
 /*
@@ -309,6 +302,18 @@ export function extractTweetFullText(tweet: Tweet): string {
 | Since the `legacy` object was removed we need to support both the new and old formats.
 |--------------------------------------------------------------------------
 */
+
+export function extractUserCreatedAt(user: Partial<User>): dayjs.Dayjs {
+  if (user.core?.created_at_ms != null) {
+    return dayjs(user.core.created_at_ms);
+  }
+
+  return parseTwitterDateTime(user.core?.created_at);
+}
+
+export function extractUserBlueVerified(user: User): boolean | undefined {
+  return user.verification?.is_blue_verified ?? user.is_blue_verified;
+}
 
 export function extractUserDescription(user: User): string | undefined {
   return user.profile_bio?.description ?? user.legacy?.description;
@@ -375,8 +380,7 @@ export function filterEmptyTweet(tweet: Tweet): Tweet | null {
 */
 
 export function getMediaIndex(tweet: Tweet, media: Media): number {
-  const key = media.media_key;
-  return extractTweetMedia(tweet).findIndex((value) => value.media_key === key);
+  return extractTweetMedia(tweet).findIndex((value) => value.id_str === media.id_str);
 }
 
 export function getMediaOriginalUrl(media: Media): string {
@@ -396,6 +400,15 @@ export function getMediaOriginalUrl(media: Media): string {
 
   // For photos, use the original size.
   return formatTwitterImage(media.media_url_https, 'orig');
+}
+
+function getMediaUrlEntities(media: Media[], text: string): EntityURL[] {
+  const chars = Array.from(text);
+  return media.flatMap((item) => {
+    // Media in the new web app have no `url`, so we read their t.co links from the text.
+    const url = item.indices && chars.slice(item.indices[0], item.indices[1]).join('');
+    return url ? [{ ...item, url }] : [];
+  });
 }
 
 export function getMediaTags(media: Media): Tag[] {
@@ -434,7 +447,7 @@ export function getFileExtensionFromUrl(url: string): string {
 }
 
 export function getTweetURL(tweet: Tweet): string {
-  return `https://twitter.com/${extractTweetUserScreenName(tweet)}/status/${tweet.legacy?.id_str}`;
+  return `https://twitter.com/${extractTweetUserScreenName(tweet)}/status/${tweet.rest_id}`;
 }
 
 export function getUserURL(user: User | string | undefined): string {
@@ -442,5 +455,5 @@ export function getUserURL(user: User | string | undefined): string {
 }
 
 export function getInReplyToTweetURL(tweet: Tweet): string {
-  return `https://twitter.com/${tweet.legacy?.in_reply_to_screen_name}/status/${tweet.legacy?.in_reply_to_status_id_str}`;
+  return `https://twitter.com/${extractTweetInReplyToScreenName(tweet)}/status/${extractTweetInReplyToStatusId(tweet)}`;
 }

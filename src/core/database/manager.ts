@@ -4,8 +4,12 @@ import { exportDB, importInto } from 'dexie-export-import';
 
 import packageJson from '@/../package.json';
 import { Capture, Tweet, User, UserLegacy, WithSortIndex } from '@/types';
-import { compareSortIndex, extractTweetMedia } from '@/utils/api';
-import { parseTwitterDateTime } from '@/utils/common';
+import {
+  compareSortIndex,
+  extractTweetCreatedAt,
+  extractTweetMedia,
+  extractUserCreatedAt,
+} from '@/utils/api';
 import { migration_20250609 } from '@/utils/migration';
 import logger from '@/utils/logger';
 import { ExtensionType } from '../extensions';
@@ -20,6 +24,9 @@ declare global {
       userId: string;
       userHash: string;
     };
+    __INITIAL_DATA__?: {
+      viewerId?: string;
+    };
   }
 }
 
@@ -33,7 +40,8 @@ export class DatabaseManager {
 
   constructor() {
     const globalObject = unsafeWindow ?? window ?? globalThis;
-    const userId = globalObject.__META_DATA__?.userId ?? 'unknown';
+    const userId =
+      globalObject.__META_DATA__?.userId ?? globalObject.__INITIAL_DATA__?.viewerId ?? 'unknown';
     const suffix = options.get('dedicatedDbForAccounts') ? `_${userId}` : '';
     logger.debug(`Using database: ${DB_NAME}${suffix} for userId: ${userId}`);
 
@@ -253,7 +261,7 @@ export class DatabaseManager {
         const data: Tweet[] = tweets.map((tweet) => ({
           ...tweet,
           twe_private_fields: {
-            created_at: +parseTwitterDateTime(tweet.legacy?.created_at),
+            created_at: +extractTweetCreatedAt(tweet),
             updated_at: Date.now(),
             media_count: extractTweetMedia(tweet).length,
           },
@@ -286,7 +294,7 @@ export class DatabaseManager {
           return {
             ...merged,
             twe_private_fields: {
-              created_at: +parseTwitterDateTime(user.core?.created_at),
+              created_at: +extractUserCreatedAt(user),
               updated_at: Date.now(),
             },
           } as User;
@@ -352,7 +360,7 @@ export class DatabaseManager {
       'legacy.bookmark_count',
       'legacy.quote_count',
       'legacy.reply_count',
-      'views.count',
+      'views.count' as KeyPaths<Tweet>,
       'legacy.favorited',
       'legacy.retweeted',
       'legacy.bookmarked',
@@ -369,10 +377,10 @@ export class DatabaseManager {
       'legacy.statuses_count',
       'legacy.favourites_count',
       'legacy.listed_count',
-      'verification.verified_type',
+      'verification.verified_type' as KeyPaths<UserLegacy>,
       'is_blue_verified',
-      'relationship_perspectives.following',
-      'relationship_perspectives.followed_by',
+      'relationship_perspectives.following' as KeyPaths<UserLegacy>,
+      'relationship_perspectives.followed_by' as KeyPaths<UserLegacy>,
     ];
 
     // Indexes for the "captures" table.

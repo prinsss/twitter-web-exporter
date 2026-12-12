@@ -1,6 +1,6 @@
 import { createColumnHelper } from '@tanstack/table-core';
 import { IconLink } from '@tabler/icons-preact';
-import { formatDateTime, parseTwitterDateTime, strEntitiesToHTML } from '@/utils/common';
+import { formatDateTime, strEntitiesToHTML } from '@/utils/common';
 import { options } from '@/core/options';
 import { Trans } from '@/i18n';
 import { Tweet } from '@/types';
@@ -17,6 +17,13 @@ import {
   getUserURL,
   getInReplyToTweetURL,
   extractTweetMediaTags,
+  extractTweetCount,
+  extractTweetCreatedAt,
+  extractTweetInReplyToScreenName,
+  extractTweetInReplyToStatusId,
+  extractTweetPerspective,
+  extractTweetText,
+  extractTweetUrlEntities,
 } from '@/utils/api';
 import { MediaDisplayColumn } from '../common';
 
@@ -66,16 +73,13 @@ export const columns = [
     header: () => <Trans i18nKey="ID" />,
     cell: (info) => <p class="w-20 break-all font-mono text-xs">{info.getValue()}</p>,
   }),
-  columnHelper.accessor((row) => +parseTwitterDateTime(row.legacy?.created_at), {
+  columnHelper.accessor((row) => +extractTweetCreatedAt(row), {
     id: 'created_at',
     meta: {
       exportKey: 'created_at',
       exportHeader: 'Date',
       exportValue: (row) =>
-        formatDateTime(
-          parseTwitterDateTime(row.original.legacy?.created_at),
-          options.get('dateTimeFormat'),
-        ),
+        formatDateTime(extractTweetCreatedAt(row.original), options.get('dateTimeFormat')),
     },
     header: () => <Trans i18nKey="Date" />,
     cell: (info) => (
@@ -86,7 +90,8 @@ export const columns = [
       </p>
     ),
   }),
-  columnHelper.accessor('legacy.full_text', {
+  columnHelper.accessor((row) => extractTweetText(row), {
+    id: 'full_text',
     meta: {
       exportKey: 'full_text',
       exportHeader: 'Content',
@@ -98,10 +103,10 @@ export const columns = [
         <p
           class="w-60 whitespace-pre-wrap"
           dangerouslySetInnerHTML={{
-            __html: strEntitiesToHTML(info.row.original.legacy?.full_text, [
-              ...(info.row.original.legacy?.entities.urls ?? []),
-              ...(info.row.original.legacy?.entities.media ?? []),
-            ]),
+            __html: strEntitiesToHTML(
+              extractTweetText(info.row.original),
+              extractTweetUrlEntities(info.row.original),
+            ),
           }}
         />
         {info.row.original.note_tweet && (
@@ -167,9 +172,12 @@ export const columns = [
     cell: (info) => (
       <div
         class="cursor-pointer"
-        onClick={() =>
-          info.table.options.meta?.setMediaPreview(getProfileImageOriginalUrl(info.getValue()))
-        }
+        onClick={() => {
+          const url = info.getValue();
+          if (url) {
+            info.table.options.meta?.setMediaPreview(getProfileImageOriginalUrl(url));
+          }
+        }}
       >
         <img class="w-12 h-12 rounded" src={info.getValue()} />
       </div>
@@ -180,16 +188,17 @@ export const columns = [
     header: () => <Trans i18nKey="User ID" />,
     cell: (info) => <p class="w-20 break-all font-mono text-xs">{info.getValue()}</p>,
   }),
-  columnHelper.accessor('legacy.in_reply_to_screen_name', {
+  columnHelper.accessor((row) => extractTweetInReplyToScreenName(row), {
+    id: 'in_reply_to',
     meta: {
       exportKey: 'in_reply_to',
       exportHeader: 'Replying To',
-      exportValue: (row) => row.original.legacy?.in_reply_to_status_id_str,
+      exportValue: (row) => extractTweetInReplyToStatusId(row.original),
     },
     header: () => <Trans i18nKey="Replying To" />,
     cell: (info) => (
       <p class="whitespace-pre">
-        {info.row.original.legacy?.in_reply_to_status_id_str ? (
+        {extractTweetInReplyToStatusId(info.row.original) ? (
           <a class="link" target="_blank" href={getInReplyToTweetURL(info.row.original)}>
             @{info.getValue()}
           </a>
@@ -265,27 +274,32 @@ export const columns = [
       </p>
     ),
   }),
-  columnHelper.accessor('legacy.favorite_count', {
+  columnHelper.accessor((row) => extractTweetCount(row, 'favorite_count'), {
+    id: 'favorite_count',
     meta: { exportKey: 'favorite_count', exportHeader: 'Favorites' },
     header: () => <Trans i18nKey="Favorites" />,
     cell: (info) => <p>{info.getValue()}</p>,
   }),
-  columnHelper.accessor('legacy.retweet_count', {
+  columnHelper.accessor((row) => extractTweetCount(row, 'retweet_count'), {
+    id: 'retweet_count',
     meta: { exportKey: 'retweet_count', exportHeader: 'Retweets' },
     header: () => <Trans i18nKey="Retweets" />,
     cell: (info) => <p>{info.getValue()}</p>,
   }),
-  columnHelper.accessor('legacy.bookmark_count', {
+  columnHelper.accessor((row) => extractTweetCount(row, 'bookmark_count'), {
+    id: 'bookmark_count',
     meta: { exportKey: 'bookmark_count', exportHeader: 'Bookmarks' },
     header: () => <Trans i18nKey="Bookmarks" />,
     cell: (info) => <p>{info.getValue()}</p>,
   }),
-  columnHelper.accessor('legacy.quote_count', {
+  columnHelper.accessor((row) => extractTweetCount(row, 'quote_count'), {
+    id: 'quote_count',
     meta: { exportKey: 'quote_count', exportHeader: 'Quotes' },
     header: () => <Trans i18nKey="Quotes" />,
     cell: (info) => <p>{info.getValue()}</p>,
   }),
-  columnHelper.accessor('legacy.reply_count', {
+  columnHelper.accessor((row) => extractTweetCount(row, 'reply_count'), {
+    id: 'reply_count',
     meta: { exportKey: 'reply_count', exportHeader: 'Replies' },
     header: () => <Trans i18nKey="Replies" />,
     cell: (info) => <p>{info.getValue()}</p>,
@@ -300,20 +314,23 @@ export const columns = [
     header: () => <Trans i18nKey="Views" />,
     cell: (info) => <p>{info.getValue() ?? 'N/A'}</p>,
   }),
-  columnHelper.accessor('legacy.favorited', {
+  columnHelper.accessor((row) => extractTweetPerspective(row, 'favorited'), {
+    id: 'favorited',
     meta: { exportKey: 'favorited', exportHeader: 'Favorited' },
     header: () => <Trans i18nKey="Favorited" />,
-    cell: (info) => <p>{info.getValue() ? 'YES' : 'NO'}</p>,
+    cell: (info) => <p>{info.getValue() === undefined ? 'N/A' : info.getValue() ? 'YES' : 'NO'}</p>,
   }),
-  columnHelper.accessor('legacy.retweeted', {
+  columnHelper.accessor((row) => extractTweetPerspective(row, 'retweeted'), {
+    id: 'retweeted',
     meta: { exportKey: 'retweeted', exportHeader: 'Retweeted' },
     header: () => <Trans i18nKey="Retweeted" />,
-    cell: (info) => <p>{info.getValue() ? 'YES' : 'NO'}</p>,
+    cell: (info) => <p>{info.getValue() === undefined ? 'N/A' : info.getValue() ? 'YES' : 'NO'}</p>,
   }),
-  columnHelper.accessor('legacy.bookmarked', {
+  columnHelper.accessor((row) => extractTweetPerspective(row, 'bookmarked'), {
+    id: 'bookmarked',
     meta: { exportKey: 'bookmarked', exportHeader: 'Bookmarked' },
     header: () => <Trans i18nKey="Bookmarked" />,
-    cell: (info) => <p>{info.getValue() ? 'YES' : 'NO'}</p>,
+    cell: (info) => <p>{info.getValue() === undefined ? 'N/A' : info.getValue() ? 'YES' : 'NO'}</p>,
   }),
   columnHelper.display({
     id: 'url',

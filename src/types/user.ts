@@ -19,39 +19,15 @@ export interface User {
   __typename: 'User';
   id: string;
   rest_id: string;
-  affiliates_highlighted_label: unknown;
+  affiliates_highlighted_label?: unknown;
   has_graduated_access?: boolean;
-  is_blue_verified: boolean;
+  is_blue_verified?: boolean;
   profile_image_shape?: 'Square' | 'Circle';
-  /** This field is dropped since July 2026. */
-  legacy?: {
-    default_profile: boolean;
-    default_profile_image: boolean;
-    description: string;
-    entities: UserEntities;
-    fast_followers_count: number;
-    favourites_count: number;
-    followers_count: number;
-    friends_count: number;
-    has_custom_timelines: boolean;
-    is_translator: boolean;
-    listed_count: number;
-    media_count: number;
-    normal_followers_count: number;
-    pinned_tweet_ids_str: string[];
-    possibly_sensitive: boolean;
-    profile_banner_url?: string;
-    profile_interstitial_type: string;
-    statuses_count: number;
-    translator_type: string;
-    url?: string;
-    want_retweets: boolean;
-    withheld_in_countries: unknown[];
-  };
+  legacy?: Partial<UserLegacyFields>;
   action_counts?: {
     favorites_count: number; // legacy.favourites_count
   };
-  avatar: {
+  avatar?: {
     image_url: string;
   };
   banner?: {
@@ -59,6 +35,8 @@ export interface User {
   };
   core: {
     created_at?: string;
+    // The new web app uses timestamps instead of string dates now. Finally.
+    created_at_ms?: number;
     name: string;
     screen_name: string;
   };
@@ -71,7 +49,7 @@ export interface User {
   media_permissions?: {
     can_media_tag: boolean;
   };
-  privacy: {
+  privacy?: {
     protected?: boolean;
   };
   pinned_items?: {
@@ -98,12 +76,13 @@ export interface User {
   website?: {
     url: string; // legacy.url
   };
-  verification: {
-    verified: boolean;
+  verification?: {
+    verified?: boolean;
+    is_blue_verified?: boolean; // The new web app uses this.
     verified_type?: 'Business' | 'Government' | string;
   };
-  relationship_perspectives: {
-    following: boolean;
+  relationship_perspectives?: {
+    following?: boolean;
     followed_by?: boolean;
     blocked_by?: boolean;
     blocking?: boolean;
@@ -238,4 +217,30 @@ export interface VerificationInfo {
     };
     verified_since_msec: string;
   };
+}
+
+/** Dropped since July 2026. */
+export interface UserLegacyFields {
+  default_profile: boolean;
+  default_profile_image: boolean;
+  description: string;
+  entities: UserEntities;
+  fast_followers_count: number;
+  favourites_count: number;
+  followers_count: number;
+  friends_count: number;
+  has_custom_timelines: boolean;
+  is_translator: boolean;
+  listed_count: number;
+  media_count: number;
+  normal_followers_count: number;
+  pinned_tweet_ids_str: string[];
+  possibly_sensitive: boolean;
+  profile_banner_url?: string;
+  profile_interstitial_type: string;
+  statuses_count: number;
+  translator_type: string;
+  url?: string;
+  want_retweets: boolean;
+  withheld_in_countries: unknown[];
 }

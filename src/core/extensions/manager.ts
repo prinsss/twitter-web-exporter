@@ -2,7 +2,13 @@ import { unsafeWindow } from '$';
 import { options } from '@/core/options';
 import logger from '@/utils/logger';
 import { Signal } from '@preact/signals';
-import { Extension, ExtensionConstructor } from './extension';
+import {
+  Extension,
+  ExtensionConstructor,
+  InterceptorRequest,
+  InterceptorResponse,
+  InterceptorResponseHead,
+} from './extension';
 
 /**
  * Global object reference. In some cases, the `unsafeWindow` is not available.
@@ -13,6 +19,8 @@ const globalObject = unsafeWindow ?? window ?? globalThis;
  * The original XHR method backup.
  */
 const xhrOpen = globalObject.XMLHttpRequest.prototype.open;
+
+const fetchOriginal = globalObject.fetch;
 
 /**
  * The registry for all extensions.
@@ -121,16 +129,12 @@ export class ExtensionManager {
           logger.debug(`XHR finished`, { method, url });
         }
 
-        // Run current enabled interceptors.
-        manager
-          .getExtensions()
-          .filter((ext) => ext.enabled)
-          .forEach((ext) => {
-            const func = ext.intercept();
-            if (func) {
-              func({ method, url }, this, ext);
-            }
-          });
+        const request = { method, url };
+        const extensions = manager.getAcceptingExtensions(request, {
+          status: this.status,
+          contentType: this.getResponseHeader('content-type') ?? '',
+        });
+        manager.runInterceptors(extensions, request, this);
       });
 
       // @ts-expect-error it's fine.
@@ -140,11 +144,49 @@ export class ExtensionManager {
 
     logger.info('Hooked into XMLHttpRequest');
 
+    globalObject.fetch = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
+      const promise = fetchOriginal.call(this, input, init);
+      const url = input instanceof Request ? input.url : String(input);
+      const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+      const request = { method, url };
+
+      return promise.then((res) => {
+        const extensions = manager.getAcceptingExtensions(request, {
+          status: res.status,
+          contentType: res.headers.get('content-type') ?? '',
+        });
+        if (!extensions.length) {
+          return res;
+        }
+
+        // Only read the body when some extension wants it.
+        res
+          .clone()
+          .text()
+          .then((text) => {
+            if (manager.debugEnabled) {
+              logger.debug(`Fetch finished`, request);
+            }
+
+            manager.runInterceptors(extensions, request, {
+              status: res.status,
+              responseText: text,
+            });
+          })
+          .catch((err) => logger.debug('Failed to read fetch response', url, err));
+
+        return res;
+      });
+    };
+
     // Check for current execution context.
     // The `webpackChunk_twitter_responsive_web` is injected by the Twitter website.
     // See: https://violentmonkey.github.io/posts/inject-into-context/
     setTimeout(() => {
-      if (!('webpackChunk_twitter_responsive_web' in globalObject)) {
+      if (
+        !('webpackChunk_twitter_responsive_web' in globalObject) &&
+        !('__INITIAL_DATA__' in globalObject)
+      ) {
         logger.error(
           'Error: Wrong execution context detected.\n  ' +
             'This script needs to be injected into "page" context rather than "content" context.\n  ' +
@@ -153,5 +195,34 @@ export class ExtensionManager {
         );
       }
     }, 1000);
+  }
+
+  private getAcceptingExtensions(request: InterceptorRequest, head: InterceptorResponseHead) {
+    return this.getExtensions().filter((ext) => {
+      if (!ext.enabled) {
+        return false;
+      }
+
+      try {
+        return ext.accepts(request, head);
+      } catch (err) {
+        logger.error(`Extension accepts check failed: ${ext.name}`, err);
+        return false;
+      }
+    });
+  }
+
+  private runInterceptors(
+    extensions: Extension[],
+    request: InterceptorRequest,
+    response: InterceptorResponse,
+  ) {
+    for (const ext of extensions) {
+      try {
+        ext.intercept()?.(request, response, ext);
+      } catch (err) {
+        logger.error(`Extension intercept failed: ${ext.name}`, err);
+      }
+    }
   }
 }

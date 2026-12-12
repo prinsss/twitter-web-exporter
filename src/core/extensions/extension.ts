@@ -10,12 +10,21 @@ export interface ExtensionConstructor {
  */
 export type ExtensionUIComponentType = ComponentType<{ extension: Extension }> | null;
 
+export type InterceptorRequest = Pick<Request, 'method' | 'url'>;
+
+export type InterceptorResponse = Pick<XMLHttpRequest, 'status' | 'responseText'>;
+
+export interface InterceptorResponseHead {
+  status: number;
+  contentType: string;
+}
+
 /**
  * HTTP response interceptor.
  */
 export type Interceptor = (
-  request: Pick<Request, 'method' | 'url'>,
-  response: XMLHttpRequest,
+  request: InterceptorRequest,
+  response: InterceptorResponse,
   extension: Extension,
 ) => void;
 
@@ -55,6 +64,14 @@ export abstract class Extension {
    */
   public dispose(): void {
     // noop
+  }
+
+  /**
+   * Whether the module should intercept this request. Use to skip unnecessary response body reads.
+   */
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  public accepts(request: InterceptorRequest, head: InterceptorResponseHead): boolean {
+    return request.url.includes('/graphql/');
   }
 
   /**

@@ -1,12 +1,9 @@
 import { createColumnHelper } from '@tanstack/table-core';
 import { IconLink } from '@tabler/icons-preact';
+import { formatDateTime, formatTwitterBirthdate, strEntitiesToHTML } from '@/utils/common';
 import {
-  formatDateTime,
-  formatTwitterBirthdate,
-  parseTwitterDateTime,
-  strEntitiesToHTML,
-} from '@/utils/common';
-import {
+  extractUserBlueVerified,
+  extractUserCreatedAt,
   extractUserDescription,
   extractUserDescriptionEntities,
   extractUserFavouritesCount,
@@ -185,7 +182,8 @@ export const columns = [
     header: () => <Trans i18nKey="Verified Type" />,
     cell: (info) => <p>{info.getValue() ?? 'N/A'}</p>,
   }),
-  columnHelper.accessor('is_blue_verified', {
+  columnHelper.accessor((row) => extractUserBlueVerified(row), {
+    id: 'is_blue_verified',
     meta: { exportKey: 'is_blue_verified', exportHeader: 'Blue Verified' },
     header: () => <Trans i18nKey="Blue Verified" />,
     cell: (info) => <p>{info.getValue() ? 'YES' : 'NO'}</p>,
@@ -210,16 +208,13 @@ export const columns = [
     header: () => <Trans i18nKey="Protected" />,
     cell: (info) => <p>{info.getValue() ? 'YES' : 'NO'}</p>,
   }),
-  columnHelper.accessor((row) => +parseTwitterDateTime(row.core?.created_at), {
+  columnHelper.accessor((row) => +extractUserCreatedAt(row), {
     id: 'created_at',
     meta: {
       exportKey: 'created_at',
       exportHeader: 'Created At',
       exportValue: (row) =>
-        formatDateTime(
-          parseTwitterDateTime(row.original.core?.created_at),
-          options.get('dateTimeFormat'),
-        ),
+        formatDateTime(extractUserCreatedAt(row.original), options.get('dateTimeFormat')),
     },
     header: () => <Trans i18nKey="Created At" />,
     cell: (info) => (

@@ -75,18 +75,18 @@ export interface Tweet {
     is_edit_eligible: boolean;
     edits_remaining: string;
   };
-  is_translatable: boolean;
+  is_translatable?: boolean;
   quoted_status_result?: {
     result: TweetUnion;
   };
   quotedRefResult?: {
     result: Partial<TweetUnion>;
   };
-  views: {
+  views?: {
     count?: string;
-    state: 'Enabled' | 'EnabledWithCount';
+    state?: 'Enabled' | 'EnabledWithCount';
   };
-  source: string;
+  source?: string;
   unmention_data?: unknown;
   grok_analysis_button?: boolean;
   quick_promote_eligibility?: unknown;
@@ -97,41 +97,27 @@ export interface Tweet {
       result?: NoteTweet;
     };
   };
-  legacy: {
-    bookmark_count: number;
-    bookmarked: boolean;
-    created_at: string;
-    conversation_control?: unknown;
-    conversation_id_str: string;
-    display_text_range: number[];
-    entities: TweetEntities;
-    extended_entities?: TweetExtendedEntities;
-    favorite_count: number;
-    favorited: boolean;
-    full_text: string;
-    in_reply_to_screen_name?: string;
-    in_reply_to_status_id_str?: string;
-    in_reply_to_user_id_str?: string;
-    is_quote_status: boolean;
-    lang: string;
-    limited_actions?: string;
-    possibly_sensitive: boolean;
-    possibly_sensitive_editable: boolean;
-    quote_count: number;
-    quoted_status_id_str?: string;
-    quoted_status_permalink?: {
-      url: string;
-      expanded: string;
-      display: string;
-    };
-    reply_count: number;
-    retweet_count: number;
-    retweeted: boolean;
-    scopes?: unknown;
-    user_id_str: string;
-    id_str: string;
-    retweeted_status_result?: {
-      result: TweetUnion;
+  legacy: Partial<TweetLegacyFields>;
+  // Fields below are new web app only, as of December 2026.
+  details?: TweetDetails;
+  counts?: TweetCounts;
+  perspective?: TweetPerspective;
+  url_entities?: EntityURL[];
+  media_entities2?: Media[]; // Why 2? I have no idea.
+  mention_entities?: UserMention[];
+  quoted_tweet_results?: {
+    rest_id?: string;
+    result?: TweetUnion;
+  };
+  reply_to_results?: {
+    rest_id?: string;
+  };
+  reply_to_user_results?: {
+    rest_id?: string;
+    result?: {
+      core?: {
+        screen_name?: string;
+      };
     };
   };
   /**
@@ -278,4 +264,69 @@ interface UserMention {
 
 export interface TweetExtendedEntities {
   media: Media[];
+}
+
+/** Not entirely dropped yet but only carries a few fields now in the new web app. */
+export interface TweetLegacyFields {
+  bookmark_count: number;
+  bookmarked: boolean;
+  created_at: string;
+  conversation_control?: unknown;
+  conversation_id_str: string;
+  display_text_range: number[];
+  entities: TweetEntities;
+  extended_entities?: TweetExtendedEntities;
+  favorite_count: number;
+  favorited: boolean;
+  full_text: string;
+  in_reply_to_screen_name?: string;
+  in_reply_to_status_id_str?: string;
+  in_reply_to_user_id_str?: string;
+  is_quote_status: boolean;
+  lang: string;
+  limited_actions?: string;
+  possibly_sensitive?: boolean;
+  possibly_sensitive_editable?: boolean;
+  quote_count: number;
+  quoted_status_id_str?: string;
+  quoted_status_permalink?: {
+    url: string;
+    expanded: string;
+    display: string;
+  };
+  reply_count: number;
+  retweet_count: number;
+  retweeted: boolean;
+  scopes?: unknown;
+  user_id_str: string;
+  id_str: string;
+  retweeted_status_result?: {
+    result: TweetUnion;
+  };
+  // The new web app uses plural form. I don't know why.
+  retweeted_status_results?: {
+    result?: TweetUnion;
+  };
+}
+
+export interface TweetDetails {
+  full_text: string;
+  created_at_ms?: number;
+  display_text_range?: number[];
+  hashtag_entities?: Hashtag[];
+  cashtag_entities?: unknown[];
+}
+
+export interface TweetCounts {
+  favorite_count: number;
+  retweet_count: number;
+  reply_count: number;
+  quote_count: number;
+  bookmark_count?: number;
+}
+
+export interface TweetPerspective {
+  favorited: boolean;
+  retweeted: boolean;
+  bookmarked?: boolean;
 }
