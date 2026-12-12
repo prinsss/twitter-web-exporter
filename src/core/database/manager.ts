@@ -36,17 +36,21 @@ declare global {
 const PRESERVED_USER_FIELDS: (keyof User)[] = ['about_profile'];
 
 export class DatabaseManager {
-  private db: Dexie;
+  private _db?: Dexie;
 
-  constructor() {
-    const globalObject = unsafeWindow ?? window ?? globalThis;
-    const userId =
-      globalObject.__META_DATA__?.userId ?? globalObject.__INITIAL_DATA__?.viewerId ?? 'unknown';
-    const suffix = options.get('dedicatedDbForAccounts') ? `_${userId}` : '';
-    logger.debug(`Using database: ${DB_NAME}${suffix} for userId: ${userId}`);
+  // Initialize on first use. The user ID might not be available yet when the script starts.
+  private get db() {
+    if (!this._db) {
+      const globalObject = unsafeWindow ?? window ?? globalThis;
+      const userId =
+        globalObject.__META_DATA__?.userId ?? globalObject.__INITIAL_DATA__?.viewerId ?? 'unknown';
+      const suffix = options.get('dedicatedDbForAccounts') ? `_${userId}` : '';
+      logger.debug(`Using database: ${DB_NAME}${suffix} for userId: ${userId}`);
 
-    this.db = new Dexie(`${DB_NAME}${suffix}`);
-    this.init();
+      this._db = new Dexie(`${DB_NAME}${suffix}`);
+      this.init();
+    }
+    return this._db;
   }
 
   /*
