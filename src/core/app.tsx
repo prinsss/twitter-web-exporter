@@ -48,7 +48,7 @@ export function App() {
       <div
         onClick={toggleControlPanel}
         data-theme={currentTheme.value}
-        class="group w-12 h-12 fixed top-[60%] left-[-20px] cursor-pointer bg-transparent fill-base-content"
+        class="group w-12 h-12 fixed z-[99999] top-[60%] left-[-20px] cursor-pointer bg-transparent fill-base-content"
       >
         <div class="w-full h-full origin origin-[bottom_center] transition-all duration-200 group-hover:translate-x-[5px] group-hover:rotate-[20deg] opacity-50 group-hover:opacity-90">
           <CatIcon />
@@ -58,8 +58,8 @@ export function App() {
       <section
         data-theme={currentTheme.value}
         class={cx(
-          'card card-compact bg-base-100 fixed border shadow-xl w-80 leading-loose text-base-content px-4 py-3 rounded-box border-solid border-neutral-content border-opacity-50 left-8 top-8 transition-transform duration-500',
-          showControlPanel.value ? 'translate-x-0 transform-none' : 'translate-x-[-500px]',
+          'card card-compact bg-base-100 fixed z-[99999] border shadow-xl w-80 leading-loose text-base-content px-4 py-3 rounded-box border-solid border-neutral-content border-opacity-50 left-8 top-8 transition-transform duration-500',
+          showControlPanel.value ? 'transform-none' : 'translate-x-[-500px]',
         )}
       >
         {/* Card title. */}
