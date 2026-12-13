@@ -36,7 +36,7 @@ export const UserAboutInterceptor: Interceptor = (req, res, ext) => {
 
     logger.info(`UserAbout: ${newData.length} items received`);
   } catch (err) {
-    logger.debug(req.method, req.url, res.status, res.responseText);
+    logger.debug('API response', req.method, req.url, res.status, res.responseText);
     logger.errorWithBanner('UserAbout: Failed to parse API response', err as Error);
   }
 };

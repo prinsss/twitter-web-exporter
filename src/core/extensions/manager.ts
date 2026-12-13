@@ -43,7 +43,6 @@ const fetchOriginal = globalObject.fetch;
 export class ExtensionManager {
   private extensions: Map<string, Extension> = new Map();
   private disabledExtensions: Set<string> = new Set();
-  private debugEnabled = false;
 
   /**
    * Signal for subscribing to extension changes.
@@ -54,12 +53,6 @@ export class ExtensionManager {
     this.installHttpHooks();
     this.installSsrHook();
     this.disabledExtensions = new Set(options.get('disabledExtensions', []));
-
-    // Do some extra logging when debug mode is enabled.
-    if (options.get('debug')) {
-      this.debugEnabled = true;
-      logger.info('Debug mode enabled');
-    }
   }
 
   /**
@@ -135,21 +128,18 @@ export class ExtensionManager {
     const manager = this;
 
     globalObject.XMLHttpRequest.prototype.open = function (method: string, url: string) {
-      if (manager.debugEnabled) {
-        logger.debug(`XHR initialized`, { method, url });
-      }
-
       // When the request is done, we call all registered interceptors.
       this.addEventListener('load', () => {
-        if (manager.debugEnabled) {
-          logger.debug(`XHR finished`, { method, url });
-        }
-
         const request = { method, url };
         const extensions = manager.getAcceptingExtensions(request, {
           status: this.status,
           contentType: this.getResponseHeader('content-type') ?? '',
         });
+        if (!extensions.length) {
+          return;
+        }
+
+        logger.debug(`XHR finished`, request);
         manager.runInterceptors(extensions, request, this);
       });
 
@@ -180,10 +170,7 @@ export class ExtensionManager {
           .clone()
           .text()
           .then((text) => {
-            if (manager.debugEnabled) {
-              logger.debug(`Fetch finished`, request);
-            }
-
+            logger.debug(`Fetch finished`, request);
             manager.runInterceptors(extensions, request, {
               status: res.status,
               responseText: text,
@@ -242,9 +229,7 @@ export class ExtensionManager {
       const url = `https://api.x.com/graphql/${msg.key.split('{')[0]}/${name}`;
       const request = { method: 'GET', url };
 
-      if (this.debugEnabled) {
-        logger.debug(`SSR data received`, request);
-      }
+      logger.debug(`SSR data received`, request);
 
       const extensions = this.getAcceptingExtensions(request, {
         status: 200,

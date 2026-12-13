@@ -9,6 +9,7 @@ import {
   IconDatabaseImport,
   IconTrashX,
   IconReportAnalytics,
+  IconFileExport,
 } from '@tabler/icons-preact';
 import { GM_registerMenuCommand } from '$';
 
@@ -17,6 +18,7 @@ import { Modal } from '@/components/common';
 import { useTranslation, detectBrowserLanguage, LANGUAGES_CONFIG, TranslationKey } from '@/i18n';
 import { capitalizeFirstLetter, cx, useToggle } from '@/utils/common';
 import { saveFile } from '@/utils/exporter';
+import logger from '@/utils/logger';
 
 import { db } from './database';
 import extensionManager from './extensions';
@@ -94,7 +96,7 @@ export function Settings() {
             </select>
           </label>
           <label class={styles.item}>
-            <span class="label-text whitespace-nowrap">{t('Debug')}</span>
+            <span class="label-text whitespace-nowrap">{t('Show debug logs')}</span>
             <input
               type="checkbox"
               class="toggle toggle-primary"
@@ -244,6 +246,27 @@ export function Settings() {
                 {t('Clear DB')}
               </button>
             </div>
+          </div>
+          <div class={styles.item}>
+            <span class="label-text whitespace-nowrap">{t('Logs')}</span>
+            <button
+              class="btn btn-xs btn-neutral"
+              onClick={() => {
+                const report = [
+                  `twitter-web-exporter ${packageJson.version}`,
+                  `User agent: ${navigator.userAgent}`,
+                  `Page: ${location.href}`,
+                  '',
+                  logger.dump(),
+                ].join('\n');
+                const filename = `twitter-web-exporter-logs-${Date.now()}.txt`;
+                saveFile(filename, report);
+                logger.info(`Logs exported: ${filename}`);
+              }}
+            >
+              <IconFileExport size={20} />
+              {t('Export Logs')}
+            </button>
           </div>
         </div>
         {/* Enable or disable modules. */}

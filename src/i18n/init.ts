@@ -42,7 +42,6 @@ export function initI18n(): i18n {
     defaultNS: 'common',
     fallbackLng: 'en',
     nsSeparator: '::',
-    debug: options.get('debug'),
     resources,
   });
 

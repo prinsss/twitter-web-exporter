@@ -60,7 +60,7 @@ export const CommunityMembersInterceptor: Interceptor = (req, res, ext) => {
 
     logger.info(`CommunityMembers: ${newData.length} items received`);
   } catch (err) {
-    logger.debug(req.method, req.url, res.status, res.responseText);
+    logger.debug('API response', req.method, req.url, res.status, res.responseText);
     logger.errorWithBanner('CommunityMembers: Failed to parse API response', err as Error);
   }
 };

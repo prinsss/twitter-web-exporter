@@ -30,14 +30,10 @@ If applicable, add screenshots to help explain your problem.
 **Logs / 日志**
 If applicable, add logs to help explain your problem.
 
-1. Turn on the "Debug" switch in the "Settings" page.
-<small>请在脚本设置页面中打开「调试开关」。</small>
-2. Press F12 to open the developer tools and go to the "Console" tab.
-<small>按 F12 打开开发者工具并切换到「控制台」标签。</small>
-3. Refresh the page and reproduce the issue.
-<small>刷新页面并复现上述问题。</small>
-4. Check the logs in the console and copy them here with sensitive information redacted.
-<small>查看控制台中的日志并复制到此处，如有敏感信息注意打码。</small>
+1. Reproduce the issue.
+<small>复现上述问题。</small>
+2. Click "Export Logs" in the "Settings" page and attach the log file here. It may contain data of the pages you visited, so redact any sensitive information.
+<small>在脚本设置页面中点击「导出日志」，将日志文件上传到这里。日志中可能包含你浏览过的页面数据，如有敏感信息注意打码。</small>
 
 **Environment / 环境信息**
  - OS: [e.g. Windows, iOS]

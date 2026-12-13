@@ -174,10 +174,10 @@ export function extractTweetUnion(tweet: TweetUnion): Tweet | null {
       return null;
     }
 
-    logger.debug(tweet);
+    logger.debug('Tweet data', tweet);
     logger.errorWithBanner('Unknown tweet type received');
   } catch (err) {
-    logger.debug(tweet);
+    logger.debug('Tweet data', tweet);
     logger.errorWithBanner('Failed to extract tweet', err as Error);
   }
 

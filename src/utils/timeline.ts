@@ -33,7 +33,7 @@ export function timelineInterceptor(operations: string[]): Interceptor {
         logger.info(`${label}: ${newData.length} items received`);
       }
     } catch (err) {
-      logger.debug(req.method, req.url, res.status, res.responseText);
+      logger.debug('API response', req.method, req.url, res.status, res.responseText);
       logger.errorWithBanner(`${label}: Failed to parse API response`, err as Error);
     }
   };
